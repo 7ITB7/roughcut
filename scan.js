@@ -436,6 +436,6 @@ async function wikiRevs(art){const d=await J(`https://en.wikipedia.org/w/api.php
  return{recent,users:new Set(recent.map(r=>r.user)).size,grow:rv[0]&&older?rv[0].size-older.size:null,title:pg.title||artTitle(art)}}
 async function editStorms(list){await pool(list,3,async p=>{const id=Object.keys(CARDS).find(k=>CARDS[k].key==='fame:'+p.art);if(!id)return;
  const rv=await wikiRevs(p.art);CARDS[id].ai.revs=rv;const n=rv.recent.length;const el=document.querySelector('#'+id+' .tags');if(!el)return;
- el.insertAdjacentHTML('beforeend',n>=8?`<span class="tag r">edit storm: ${n} edits by ${rv.users} people in 3 days</span>`:`<span class="tag">${n} edit${n===1?'':'s'} in 3 days</span>`)})}
+ el.insertAdjacentHTML('beforeend',n>=8?`<span class="tag r">edit storm: ${n} edits by ${rv.users} people in 3 days</span>`:!n?"":`<span class="tag">${n} edit${n===1?'':'s'} in 3 days</span>`)})}
 
 hdr();
