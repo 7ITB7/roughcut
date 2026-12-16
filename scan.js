@@ -87,21 +87,25 @@ $('#fGo').onclick=async()=>{const out=$('#fOut');out.innerHTML=spin('Reading Wik
   let cands=now.filter(a=>!SKIP.test(a.article)).map(a=>{const before=thenMap[a.article]||floor*0.6;return{art:a.article,views:a.views,before,ratio:a.views/before,isNew:!thenMap[a.article],twoDay:!!midMap[a.article]}})
    .filter(a=>a.ratio>=3).sort((a,b)=>b.ratio-a.ratio).slice(0,180);
   out.innerHTML=spin(`Checking who's a real person among ${cands.length} risers…`);
-  const people=[];
-  for(let i=0;i<cands.length;i+=60){const chunk=cands.slice(i,i+60);
+  const people=[];let fails=0,tries=0;
+  for(let i=0;i<cands.length;i+=60){tries++;const chunk=cands.slice(i,i+60);
    const vals=chunk.map(c=>`<https://en.wikipedia.org/wiki/${encodeURI(c.art).replace(/[()'!*,]/g,ch=>'%'+ch.charCodeAt(0).toString(16).toUpperCase())}>`).join(' ');
-   const q=`SELECT ?a ?p ?pLabel ?pDescription ?birth ?death ?img ?links (SAMPLE(?bpL) AS ?bplace) (GROUP_CONCAT(DISTINCT ?occL;separator="|") AS ?occs) (GROUP_CONCAT(DISTINCT ?schL;separator="|") AS ?schools) WHERE {
+   const q=`SELECT ?a ?p ?pLabel ?pDescription ?birth ?death ?img ?links (GROUP_CONCAT(DISTINCT ?occL;separator="|") AS ?occs) (GROUP_CONCAT(DISTINCT ?schL;separator="|") AS ?schools) WHERE {
     VALUES ?a { ${vals} } ?a schema:about ?p. ?p wdt:P31 wd:Q5.
-    OPTIONAL{?p wikibase:sitelinks ?links} OPTIONAL{?p wdt:P569 ?birth} OPTIONAL{?p wdt:P570 ?death} OPTIONAL{?p wdt:P18 ?img} OPTIONAL{?p wdt:P19 ?bp. ?bp rdfs:label ?bpL FILTER(lang(?bpL)='en')}
+    OPTIONAL{?p wikibase:sitelinks ?links} OPTIONAL{?p wdt:P569 ?birth} OPTIONAL{?p wdt:P570 ?death} OPTIONAL{?p wdt:P18 ?img}
     OPTIONAL{?p wdt:P106 ?occ. ?occ rdfs:label ?occL FILTER(lang(?occL)='en')}
     OPTIONAL{?p wdt:P69 ?sch. ?sch rdfs:label ?schL FILTER(lang(?schL)='en')}
     SERVICE wikibase:label{bd:serviceParam wikibase:language "en".} } GROUP BY ?a ?p ?pLabel ?pDescription ?birth ?death ?img ?links`;
    try{for(const r of await sparql(q)){const art=decodeURIComponent(v(r,'a').split('/wiki/')[1]||'');const c=chunk.find(x=>x.art===art)||chunk.find(x=>decodeURIComponent(x.art)===art);if(!c)continue;
     if(people.some(p=>p.art===c.art))continue;
-    people.push({...c,links:+v(r,'links')||0,name:decodeURIComponent(c.art).replace(/_/g,' ').replace(/\s*\(.*\)$/,''),desc:v(r,'pDescription'),birth:v(r,'birth').slice(0,4),death:v(r,'death'),img:v(r,'img'),occs:v(r,'occs').split('|').filter(Boolean),schools:v(r,'schools').split('|').filter(Boolean),bplace:v(r,'bplace')})}}catch(e){}
+    people.push({...c,links:+v(r,'links')||0,name:decodeURIComponent(c.art).replace(/_/g,' ').replace(/\s*\(.*\)$/,''),desc:v(r,'pDescription'),birth:v(r,'birth').slice(0,4),death:v(r,'death'),img:v(r,'img'),occs:v(r,'occs').split('|').filter(Boolean),schools:v(r,'schools').split('|').filter(Boolean),qid:v(r,'p').split('/').pop()})}}catch(e){fails++}
   }
+  if(!people.length&&fails===tries)throw new Error('Wikidata did not answer');
   const fm=p=>p.links>80?0.25:p.links>45?0.5:p.links>20?0.8:1.15;
   const list=people.filter(p=>!$('#fLiving').checked||!p.death).sort((a,b)=>Math.min(b.ratio,40)*fm(b)-Math.min(a.ratio,40)*fm(a)).slice(0,40);
+  const needBp=list.filter(p=>p.birth&&!p.schools.some(s=>/high school|academy|preparatory|prep\b/i.test(s))&&p.qid);
+  if(needBp.length){try{const rows=await sparql(`SELECT ?p (SAMPLE(?town) AS ?t) WHERE { VALUES ?p { ${needBp.map(p=>'wd:'+p.qid).join(' ')} } ?p wdt:P19 ?bp. OPTIONAL{?bp wdt:P31 wd:Q16917. ?bp wdt:P131 ?c. ?c rdfs:label ?cl FILTER(lang(?cl)='en')} OPTIONAL{?bp rdfs:label ?bl FILTER(lang(?bl)='en')} BIND(COALESCE(?cl,?bl) AS ?town) } GROUP BY ?p`);
+   for(const r of rows){const q=v(r,'p').split('/').pop();const pp=needBp.find(x=>x.qid===q);if(pp&&v(r,'t'))pp.bplace=v(r,'t')}}catch(e){}}
   if(!list.length){out.innerHTML='<div class="note">No person risers found right now. Try a longer comparison window.</div>';return}
   out.innerHTML=`<div class="note">${list.length} people whose traffic jumped ${back} days → yesterday. Score = traffic jump, discounted for people who were already world-famous. The best diamonds are "barely known before".</div>`+list.map(p=>{
    const occ=p.occs.join(' ').toLowerCase();const age=p.birth?new Date().getFullYear()-p.birth:'';
